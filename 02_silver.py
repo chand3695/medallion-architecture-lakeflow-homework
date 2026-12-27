@@ -6,6 +6,7 @@ dbutils.library.restartPython()
 
 # COMMAND ----------
 from lesson_ui import assert_same_rows, banner, mermaid
+from monthly_rollup import monthly_summary
 
 displayHTML(banner("silver", "Silver: check every row",
                    "Good rows move on. Bad rows are set aside with the reason."))
@@ -13,7 +14,7 @@ displayHTML(banner("silver", "Silver: check every row",
 # COMMAND ----------
 # MAGIC %md
 # MAGIC > **Playing around?** The `prefix` box at the top starts as `play`, so running by hand creates your own
-# MAGIC > `play_...` tables and leaves the job's `hw1_...` tables alone. Paste the `batch_id` printed by Bronze into its box. The job sets its own prefix.
+# MAGIC > `play_...` tables and leaves the job's `hw2_...` tables alone. Paste the `batch_id` printed by Bronze into its box. The job sets its own prefix.
 # MAGIC > If a box still shows an old value, type `play` into it.
 
 # COMMAND ----------
@@ -69,6 +70,8 @@ catalog, schema, prefix, batch_id = (dbutils.widgets.get(k).strip()
                                      for k in ("catalog", "schema", "prefix", "batch_id"))
 if not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", x) for x in (catalog, schema, prefix)):
     raise ValueError("Use letters, digits, underscores, or hyphens for catalog, schema, and prefix.")
+if catalog.lower() in {"hive_metastore", "spark_catalog"}:
+    raise ValueError("Set the catalog widget to a writable Unity Catalog catalog.")
 if not re.fullmatch(r"[0-9a-f]{64}", batch_id):
     raise ValueError("Set batch_id to the 64-character ID printed by Bronze.")
 
@@ -332,6 +335,10 @@ zero_volume = accepted.where(f"{yahoo_daily} AND volume = 0").count()
 reasons = {r.reject_reason: r["count"] for r in rejected.groupBy("reject_reason").count().collect()}
 print(f"zero_volume warnings for this batch: {zero_volume}")
 print(f"quarantined rows by reason: {reasons or 'none'}")
+no_valid_rows = sorted(r.symbol for r in batch.select("source", "symbol").distinct()
+                       .join(accepted.select("source", "symbol").distinct(), ["source", "symbol"], "left_anti")
+                       .collect())
+print(f"tickers in this batch with no accepted rows: {no_valid_rows or 'none'}")
 
 # COMMAND ----------
 # MAGIC %md
@@ -375,6 +382,12 @@ assert got == sorted([
 assert sorted((r.symbol, r.volume) for r in practice_ok.collect()) == [
     ("AAPL", 0.0), ("AAPL", 1200.0), ("BTC-USD", 10.0)]
 assert practice_ok.where("volume = 0").count() == 1
+
+# Follow the accepted zero-volume row on into Gold's own monthly rollup.
+zero_month = monthly_summary(practice_ok.where("symbol = 'AAPL' AND volume = 0")).first()
+assert (zero_month.observed_sessions, zero_month.total_volume) == (1, 0.0), "a zero-volume day still counts"
+print(f"Accepted zero-volume bar in the rollup: {zero_month.observed_sessions} session, "
+      f"volume {zero_month.total_volume}")
 print("Inline checks passed (practice data, not live data).")
 
 # COMMAND ----------
@@ -389,5 +402,6 @@ dbutils.notebook.exit(json.dumps({
     "batch_id": batch_id,
     "accepted_per_symbol": {r.symbol: r["count"] for r in per_symbol.collect()},
     "quarantined_by_reason": reasons, "zero_volume_warnings": zero_volume,
+    "tickers_without_accepted_rows": no_valid_rows,
     "inline_checks": "passed", "constraint_demo": constraint_demo,
 }))

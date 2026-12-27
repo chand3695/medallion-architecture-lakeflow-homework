@@ -46,9 +46,9 @@ This is a learning project, not investment advice.
 
 | Layer | Like a kitchen | Notebook | Saved tables |
 | --- | --- | --- | --- |
-| Bronze | groceries as delivered | [01_bronze.py](01_bronze.py) | `hw1_bronze`, `hw1_api_calls` |
-| Silver | washed, bad items set aside | [02_silver.py](02_silver.py) | `hw1_silver`, `hw1_quarantine` |
-| Gold | the served dish | [03_gold.py](03_gold.py) | `hw1_gold_monthly`, `hw1_gold_crossovers` |
+| Bronze | groceries as delivered | [01_bronze.py](01_bronze.py) | `hw2_bronze`, `hw2_api_calls` |
+| Silver | washed, bad items set aside | [02_silver.py](02_silver.py) | `hw2_silver`, `hw2_quarantine` |
+| Gold | the served dish | [03_gold.py](03_gold.py) | `hw2_gold_monthly`, `hw2_gold_crossovers` |
 
 The picture of the whole flow is in [lake-flow.md](lake-flow.md).
 
@@ -96,7 +96,7 @@ databricks bundle deploy -p free --var="symbols=AAPL,TSLA" --var="prefix=trial"
 
 ## Playing around
 
-Open the notebooks in a Databricks Git folder and run them in order: Bronze, Silver, Gold. Their `prefix` box starts as `play`, so you get your own `play_...` tables, while the job keeps writing `hw1_...`. Copy the `batch_id` from Bronze into Silver (and into Gold, to see that batch's quarantine). One Bronze run uses 3 of the 30 hourly Yahoo calls for that prefix.
+Open the notebooks in a Databricks Git folder and run them in order: Bronze, Silver, Gold. Their `prefix` box starts as `play`, so you get your own `play_...` tables, while the job keeps writing `hw2_...`. Copy the `batch_id` from Bronze into Silver (and into Gold, to see that batch's quarantine). One Bronze run uses 3 of the 30 hourly Yahoo calls for that prefix.
 
 ## Files
 
@@ -104,6 +104,8 @@ Open the notebooks in a Databricks Git folder and run them in order: Bronze, Sil
 | --- | --- |
 | `01_bronze.py`, `02_silver.py`, `03_gold.py` | the three notebooks |
 | `fetch_yahoo.py` | the Yahoo download |
+| `monthly_rollup.py` | the Gold monthly rollup, shared so Silver's practice rows can use it |
+| `checks.sql` | the table checks quoted in the evidence |
 | `call_limiter.py` | keeps us from calling Yahoo too often |
 | `lesson_ui.py` | banners, diagrams and the SQL-versus-Python comparison |
 | `databricks.yml` | the job definition |

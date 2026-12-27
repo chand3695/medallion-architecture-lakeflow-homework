@@ -45,10 +45,10 @@ Planned run settings (**proposed**):
 | Setting | Value |
 | --- | --- |
 | catalog / schema | `workspace` / `default` |
-| prefix | `hw1` |
+| prefix | `hw2` |
 | symbols | default `AAPL,MSFT,NVDA`; any Yahoo ticker can be given |
 | start / end (exclusive) | `2025-01-01` / `2026-12-25`, about two years, well over 201 bars |
-| `inject_bad_bar`, `run_storage_lab` | `no` |
+| `inject_bad_bar` | `no` (`run_storage_lab` was not carried over) |
 
 ## 3a. Bronze: Yahoo API limiter
 
@@ -102,7 +102,7 @@ Kept from the lab: exact-duplicate collapse, rejection reasons, Delta `NOT NULL`
 - Monthly rollup, as in the lab.
 - `sma_50` and `sma_200`: window partitioned by `(source, symbol, bar_interval)`, ordered by `bar_date`, null until the window is full.
 - `lag` gets the previous session; emit `golden_cross` or `death_cross` only on a strict cross.
-- `CREATE OR REPLACE TABLE`, so reruns give the same rows.
+- Written with an overwrite, so reruns give the same rows.
 
 ## 6. Starting point
 
@@ -116,67 +116,20 @@ Databricks documentation does not say that `%md` cells render Mermaid, so we tre
 - Loading a CDN script is not confirmed in the docs, so we test it first. If it is blocked, we stop and choose again.
 - `lake-flow.md` holds the same Mermaid source, which GitHub renders.
 
-## 8. Lake flow diagram (first draft; the final one is in [`../lake-flow.md`](../lake-flow.md))
+## 8. Lake flow diagram
 
-```mermaid
-flowchart LR
-    Y([Yahoo Finance<br/>AAPL · MSFT · NVDA]):::source
-
-    subgraph BZ[BRONZE: capture]
-        B[(prefix_bronze<br/>raw snapshots)]:::bronze
-    end
-
-    subgraph SV[SILVER: validate]
-        direction TB
-        BASE{Baseline checks}:::check
-        WK{1 · Weekend?}:::check
-        FR{2 · Fractional volume?}:::check
-        CF{3 · Conflicting key?}:::check
-        ZV[/zero_volume warning count/]:::warn
-        S[(prefix_silver)]:::silver
-        Q[(prefix_quarantine<br/>reject_reason + batch_id)]:::reject
-    end
-
-    subgraph GD[GOLD: serve]
-        direction TB
-        M[(prefix_gold_monthly)]:::gold
-        SMA[SMA 50 / 200<br/>compare with previous session]:::calc
-        X[(prefix_gold_crossovers)]:::gold
-    end
-
-    Y -->|daily bars| B
-    B ==>|batch_id| BASE
-    BASE -->|pass| WK -->|weekday| FR -->|whole| CF -->|unique| S
-    BASE -.->|baseline reason| Q
-    WK -.->|weekend_session| Q
-    FR -.->|fractional_volume| Q
-    CF -.->|conflicting_bar_key| Q
-    S -.->|volume = 0, row stays| ZV
-    S --> M
-    S --> SMA --> X
-
-    classDef source fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
-    classDef bronze fill:#f3d9b8,stroke:#8c5a2b,color:#4a2c0f
-    classDef silver fill:#e5e7eb,stroke:#6b7280,color:#111827
-    classDef gold fill:#fde68a,stroke:#b45309,color:#451a03
-    classDef check fill:#ede9fe,stroke:#6d28d9,color:#2e1065
-    classDef reject fill:#fee2e2,stroke:#b91c1c,color:#450a0a
-    classDef warn fill:#ffedd5,stroke:#ea580c,color:#431407
-    classDef calc fill:#dcfce7,stroke:#15803d,color:#052e16
-```
-
-The final version will add a legend and trace two example rows: a rejected weekend bar and an accepted zero-volume bar, labeled as inline-check examples if the live data has none.
+The diagram is in [`../lake-flow.md`](../lake-flow.md): grouped by layer, color coded, with a legend and two traced example rows.
 
 ## 9. Build order, testing and deliverables
 
-1. Branch `feat/lakeflow-pipeline`.
+1. Work on a feature branch.
 2. First, small tests in the workspace: Yahoo is reachable, DQX installs on serverless, diagrams display.
 3. Bronze, Silver, Gold, then the bundle.
 4. Inline checks on constructed rows: weekend + fractional gets only `weekend_session`; weekday fractional gets `fractional_volume`; zero volume counts as one session; golden and death cross; warm-up and same-side rows emit nothing.
 5. Deploy and run the job, replay the same `batch_id`, compare.
 6. `evidence.md` with real output only, personal account details removed; `lake-flow.md`.
 
-Files: `01_bronze.py`, `02_silver.py`, `03_gold.py`, `fetch_yahoo.py`, `call_limiter.py`, `lesson_ui.py`, `databricks.yml`, `GUIDE.md`, `evidence.md`, `lake-flow.md`.
+Files: `01_bronze.py`, `02_silver.py`, `03_gold.py`, `fetch_yahoo.py`, `call_limiter.py`, `lesson_ui.py`, `monthly_rollup.py`, `checks.sql`, `databricks.yml`, `GUIDE.md`, `evidence.md`, `lake-flow.md`.
 
 ## 10. Decisions
 

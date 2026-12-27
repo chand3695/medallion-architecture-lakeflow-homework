@@ -13,7 +13,7 @@ sync:
 variables:
   catalog: {default: workspace}
   schema: {default: default}
-  prefix: {default: hw1}
+  prefix: {default: hw2}
   symbols: {default: "AAPL,MSFT,NVDA"}
   start: {default: "2025-01-01"}
   end: {default: "2026-12-25"}

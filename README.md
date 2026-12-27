@@ -1,5 +1,17 @@
 # Spark Homework 1: Data quality for Yahoo Finance bars
 
+## Submission: start here
+
+| Graded item | Points | Code | Proof |
+| --- | ---: | --- | --- |
+| Silver checks and routing | 30 | [02_silver.py](02_silver.py) | [Silver](evidence.md#silver), [inline checks](evidence.md#inline-checks-practice-data-never-saved), [bad row demo](evidence.md#demo-run-a-bad-row-live) |
+| End-to-end pipeline and lab behavior | 25 | [databricks.yml](databricks.yml), [01_bronze.py](01_bronze.py) | [job output](evidence.md#job-output), [failed run stops downstream](evidence.md#a-failed-bronze-stops-the-pipeline) |
+| Gold crossover calculation and publication | 15 | [03_gold.py](03_gold.py) | [crossovers](evidence.md#crossovers) |
+| Run evidence and replay | 20 | [checks.sql](checks.sql) | [replay](evidence.md#replay-of-the-same-batch), [all evidence](evidence.md) |
+| Lake flow diagram | 10 | | [lake-flow.md](lake-flow.md) |
+
+**Setup and launch:** [GUIDE.md, How to run it](GUIDE.md#how-to-run-it). The assignment text follows.
+
 ## What you’ll build
 
 Starting with [Spark Lab 1](https://github.com/EcZachly/medallion-architecture-lab), you’ll turn three notebooks into one Databricks pipeline that takes raw Yahoo Finance data and produces monthly stock summaries and daily crossover signals.

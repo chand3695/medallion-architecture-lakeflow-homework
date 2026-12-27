@@ -1,5 +1,6 @@
 # Databricks notebook source
 from lesson_ui import assert_same_rows, banner, mermaid
+from monthly_rollup import monthly_summary
 
 displayHTML(banner("gold", "Gold: answer the business questions",
                    "Monthly summaries, plus the days when the trend changed direction."))
@@ -7,7 +8,7 @@ displayHTML(banner("gold", "Gold: answer the business questions",
 # COMMAND ----------
 # MAGIC %md
 # MAGIC > **Playing around?** The `prefix` box at the top starts as `play`, so running by hand creates your own
-# MAGIC > `play_...` tables and leaves the job's `hw1_...` tables alone. Run Bronze and Silver with the same prefix first. The job sets its own prefix.
+# MAGIC > `play_...` tables and leaves the job's `hw2_...` tables alone. Run Bronze and Silver with the same prefix first. The job sets its own prefix.
 # MAGIC > If a box still shows an old value, type `play` into it.
 
 # COMMAND ----------
@@ -43,6 +44,8 @@ catalog, schema, prefix, batch_id = (dbutils.widgets.get(k).strip()
                                      for k in ("catalog", "schema", "prefix", "batch_id"))
 if not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", x) for x in (catalog, schema, prefix)):
     raise ValueError("Use letters, digits, underscores, or hyphens for catalog, schema, and prefix.")
+if catalog.lower() in {"hive_metastore", "spark_catalog"}:
+    raise ValueError("Set the catalog widget to a writable Unity Catalog catalog.")
 
 def table(suffix):
     return f"`{catalog}`.`{schema}`.`{prefix}_{suffix}`"
@@ -56,6 +59,7 @@ series = ["source", "symbol", "bar_interval"]
 # MAGIC ## Part 1. Monthly summary
 # MAGIC **How it works:** `min_by(open, bar_date)` means "the opening price on the earliest day".
 # MAGIC `close_change_pct` is empty when a month has only one day. A month may be incomplete.
+# MAGIC The Python version lives in `monthly_rollup.py`, so Silver's practice rows can use it too.
 
 # COMMAND ----------
 # MAGIC %sql
@@ -74,23 +78,13 @@ series = ["source", "symbol", "bar_interval"]
 # MAGIC SELECT * FROM sql_monthly ORDER BY symbol, bar_month;
 
 # COMMAND ----------
-def monthly_summary(bars):
-    return (bars.groupBy(*series, F.trunc("bar_date", "month").alias("bar_month"))
-            .agg(F.min("bar_date").alias("first_session"), F.max("bar_date").alias("last_session"),
-                 F.count(F.lit(1)).alias("observed_sessions"),
-                 F.min_by("open", "bar_date").alias("first_open"),
-                 F.max("high").alias("period_high"), F.min("low").alias("period_low"),
-                 F.min_by("close", "bar_date").alias("first_close"),
-                 F.max_by("close", "bar_date").alias("last_close"),
-                 F.sum("volume").alias("total_volume"))
-            .withColumn("close_change_pct", F.when(
-                F.col("observed_sessions") > 1,
-                100.0 * (F.col("last_close") / F.col("first_close") - 1.0))))
-
 monthly = monthly_summary(silver)
 assert_same_rows(monthly, spark.table("sql_monthly"), "monthly summary")
 monthly.write.mode("overwrite").saveAsTable(table("gold_monthly"))
 gold_monthly = spark.table(table("gold_monthly"))
+covered = gold_monthly.agg(F.sum("observed_sessions")).first()[0] or 0
+assert covered == silver.count(), "Gold session counts do not add up to the Silver rows."
+print(f"Gold monthly covers all {covered} Silver bars.")
 display(gold_monthly.orderBy("symbol", "bar_month"))
 
 # COMMAND ----------
@@ -182,13 +176,15 @@ reconciliation = {"symbol": sample.symbol, "month": str(sample.bar_month),
 print(reconciliation)
 assert sample.observed_sessions == detail.sessions and sample.total_volume == detail.volume
 
-one = (signals.where(F.col("symbol") == sample.symbol).orderBy("bar_date")
-       .select("close", "sma_50", "sma_200").toPandas())
-for days in (50, 200):
-    independent = one["close"].rolling(days, min_periods=days).mean()
-    assert (independent.isna() == one[f"sma_{days}"].isna()).all()
-    assert ((independent - one[f"sma_{days}"]).abs().fillna(0) < 1e-6).all()
-print(f"Spark and pandas agree on both averages for {sample.symbol}.")
+for symbol in sorted(r.symbol for r in silver.select("symbol").distinct().collect()):
+    one = (signals.where(F.col("symbol") == symbol).orderBy("bar_date")
+           .select("close", "sma_50", "sma_200").toPandas())
+    for days in (50, 200):
+        independent = one["close"].rolling(days, min_periods=days).mean()
+        values = one[f"sma_{days}"].astype(float)
+        assert (independent.isna() == values.isna()).all()
+        assert ((independent - values).abs().fillna(0) < 1e-6).all()
+    print(f"Spark and pandas agree on both averages for {symbol}.")
 
 # COMMAND ----------
 # MAGIC %md
@@ -214,12 +210,26 @@ assert found[0][0] == 201, "bar 201 is the first that can signal"
 assert all(r.signal_type is None for r in rows[:200]), "warm-up rows must stay silent"
 assert rows[201].sma_50 > rows[201].sma_200 and rows[201].signal_type is None, "same side: silent"
 
-zero_day = spark.createDataFrame(
-    [("inline", "DEMO", "1d", date(2025, 1, 2), 1.0, 1.0, 1.0, 1.0, 0.0)],
-    "source string, symbol string, bar_interval string, bar_date date, open double, high double, "
-    "low double, close double, volume double")
-only = monthly_summary(zero_day).first()
-assert (only.observed_sessions, only.total_volume) == (1, 0.0), "a zero-volume day still counts"
+
+# Equality: 200 flat days, a move away, then a close that makes both averages exactly equal (bar 202),
+# then a move to the other side (bar 203). Run once upward and once as its mirror image.
+for name, tail, expected in [
+        ("up, level, down", [150.0, 50.0, 40.0], [(201, "golden_cross"), (203, "death_cross")]),
+        ("down, level, up", [50.0, 150.0, 160.0], [(201, "death_cross"), (203, "golden_cross")])]:
+    prices = [100.0] * 200 + tail
+    level = with_signals(spark.createDataFrame(
+        [("inline", "LEVEL", "1d", date(2025, 1, 1) + timedelta(days=i), c) for i, c in enumerate(prices)],
+        practice.schema))
+    bars_in_order = level.orderBy("bar_date").collect()
+    events_found = [(i + 1, r.signal_type) for i, r in enumerate(bars_in_order) if r.signal_type]
+    assert events_found == expected, (name, events_found)
+    today = bars_in_order[201]
+    assert today.sma_50 == today.sma_200 == 100.0 and today.signal_type is None, "equal today: silent"
+    print(f"{name}: {events_found}, bar 202 is level and silent")
+    display(level.where(F.col("bar_date") >= date(2025, 7, 19))
+            .select("bar_date", "prev_sma_50", "prev_sma_200", "sma_50", "sma_200", "signal_type")
+            .orderBy("bar_date"))
+
 print("Inline checks passed (practice data, not live data):", found)
 
 # COMMAND ----------

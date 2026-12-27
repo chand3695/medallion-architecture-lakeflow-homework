@@ -13,7 +13,7 @@ displayHTML(banner("bronze", "Bronze: capture the raw data",
 # COMMAND ----------
 # MAGIC %md
 # MAGIC > **Playing around?** The `prefix` box at the top starts as `play`, so running by hand creates your own
-# MAGIC > `play_...` tables and leaves the job's `hw1_...` tables alone. Run Bronze first and copy its `batch_id`. The job sets its own prefix.
+# MAGIC > `play_...` tables and leaves the job's `hw2_...` tables alone. Run Bronze first and copy its `batch_id`. The job sets its own prefix.
 # MAGIC > If a box still shows an old value, type `play` into it.
 
 # COMMAND ----------
@@ -73,6 +73,8 @@ for name, default in {"catalog": "workspace", "schema": "default", "prefix": "pl
 catalog, schema, prefix = (dbutils.widgets.get(k).strip() for k in ("catalog", "schema", "prefix"))
 if not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", x) for x in (catalog, schema, prefix)):
     raise ValueError("Use letters, digits, underscores, or hyphens for catalog, schema, and prefix.")
+if catalog.lower() in {"hive_metastore", "spark_catalog"}:
+    raise ValueError("Set the catalog widget to a writable Unity Catalog catalog.")
 
 def table(suffix):
     return f"`{catalog}`.`{schema}`.`{prefix}_{suffix}`"
@@ -158,6 +160,11 @@ snapshots = fetch_pages(yf, symbols, start, end, budget)
 pages = spark.createDataFrame([tuple(p[n] for n in page_fields) for p in snapshots], page_schema)
 if pages.where(" OR ".join(f"{n} IS NULL OR trim({n}) = ''" for n in page_fields)).take(1):
     raise ValueError("A downloaded page has an empty field.")
+wrong_metadata = F.expr("""source != 'yahoo' OR bar_interval != '1d'
+    OR try_cast(requested_from AS DATE) IS NULL OR try_cast(requested_to_exclusive AS DATE) IS NULL
+    OR try_cast(requested_from AS DATE) >= try_cast(requested_to_exclusive AS DATE)""")
+if pages.where(wrong_metadata).take(1) or pages.groupBy("symbol").count().where("count > 1").take(1):
+    raise ValueError("Invalid Yahoo Finance snapshot metadata.")
 if pages.select("batch_id").distinct().count() != 1 or pages.count() != len(symbols):
     raise ValueError("Expected one batch ID and one page per symbol.")
 batch_id = pages.first()["batch_id"]

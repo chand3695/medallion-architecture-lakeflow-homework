@@ -1,28 +1,75 @@
 # Evidence from the real run
 
-Run on 2026-12-27, Databricks serverless compute. Everything below is output of that run or of queries on its tables, except the parts labeled **inline check**. Account names and links are left out.
+Run on 2026-12-27, Databricks serverless compute. Everything below is output of these runs or of queries on their tables, except the parts labeled **inline check**. Account names and links are left out.
+
+## At a glance
+
+| Assignment asks for | Result | Where |
+| --- | --- | --- |
+| One entry point, three stages in order | job `pipeline` succeeded | [Run settings](#run-settings) |
+| Silver processes Bronze's `batch_id` | same ID in both outputs | [Job output](#job-output) |
+| Downstream stops when upstream fails | Silver and Gold `UPSTREAM_FAILED` | [Failed run](#a-failed-bronze-stops-the-pipeline), [screenshot](#failed-run-silver-and-gold-never-start) |
+| Accepted bars, quarantine, warning count | 497 bars per ticker, 0 rejects, 0 warnings | [Silver](#silver) |
+| Gold monthly equals Silver | 23 sessions, same volume; all 1,491 bars covered | [Gold monthly](#gold-monthly-matches-silver) |
+| Crossovers with previous and current averages | 3 events | [Crossovers](#crossovers) |
+| Replay changes nothing | same row counts and hashes | [Replay](#replay-of-the-same-batch) |
+| Rules the live data did not trigger | all pass | [Inline checks](#inline-checks-practice-data-never-saved) |
+
+Every table check below is in [checks.sql](checks.sql), numbered as cited here (Q1 to Q12).
 
 ## Run settings
 
 | Setting | Value |
 | --- | --- |
 | Entry point | bundle job `pipeline` (`bronze` → `silver` → `gold`), then job `replay` |
-| catalog / schema / prefix | `workspace` / `default` / `hw1` |
+| catalog / schema / prefix | `workspace` / `default` / `hw2` (a new prefix, no earlier tables) |
 | symbols | `AAPL, MSFT, NVDA` |
 | start / end (exclusive) | `2025-01-01` / `2026-12-25` |
-| `inject_bad_bar` | `no` for this run; a separate `demo` run below uses `yes` (the storage-lab widget was not carried over) |
+| `inject_bad_bar` | `no`; a separate demo run below uses `yes` |
+| `run_storage_lab` | not carried over from the lab |
 | batch_id | `6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8` |
 
-Both jobs ended `TERMINATED SUCCESS`.
+```bash
+databricks bundle deploy -p free
+databricks bundle run pipeline -p free
+databricks bundle run replay -p free --params batch_id=6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8
+```
+
+## Job output
+
+Each notebook's exit value, as the job printed it. All tasks ended `SUCCESS`.
+
+```text
+bronze: {"batch_id": "6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8", "symbols": ["AAPL", "MSFT", "NVDA"], "start": "2025-01-01", "end_exclusive": "2026-12-25", "catalog": "workspace", "schema": "default", "prefix": "hw2", "days_per_symbol": {"AAPL": 497, "MSFT": 497, "NVDA": 497}}
+
+silver: {"batch_id": "6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8", "accepted_per_symbol": {"AAPL": 497, "MSFT": 497, "NVDA": 497}, "quarantined_by_reason": {}, "zero_volume_warnings": 0, "tickers_without_accepted_rows": [], "inline_checks": "passed", "constraint_demo": "not run"}
+
+gold: {"silver": {"rows": 1491, "hash": "-268964906825314057981"}, "quarantine_this_batch": {"rows": 0, "hash": "None"}, "gold_monthly": {"rows": 72, "hash": "5190664002730360226"}, "gold_crossovers": {"rows": 3, "hash": "-7786178017409789215"}, "silver_duplicate_keys": 0, "events": ["MSFT 2026-01-21 death_cross", "MSFT 2026-08-31 golden_cross", "NVDA 2026-11-27 death_cross"], "reconciliation": {"symbol": "AAPL", "month": "2025-10-01", "gold_sessions": 23, "silver_rows": 23, "gold_volume": 1097142200.0, "silver_volume": 1097142200.0}, "inline_checks": "passed"}
+```
+
+## A failed Bronze stops the pipeline
+
+The same job, started with `end` before `start`. It fails before calling Yahoo or writing a table.
+
+```bash
+databricks bundle run pipeline -p free --notebook-params start=2026-12-25,end=2025-01-01
+```
+
+| Task | Result |
+| --- | --- |
+| `bronze` | `FAILED`: `ValueError: Require start < end <= today in New York. The end date is exclusive.` |
+| `silver` | `UPSTREAM_FAILED` (never ran) |
+| `gold` | `UPSTREAM_FAILED` (never ran) |
 
 ## Bronze wrote the batch, Silver processed the same batch
 
-- Bronze output: that `batch_id`, 497 days per symbol.
-- Table `hw1_bronze`: 3 rows, 3 symbols, all with that `batch_id`.
-- Silver output: the same `batch_id`, received from the job.
-- Table `hw1_api_calls`: 3 calls, one per symbol.
+- `hw2_bronze`: 3 pages, 3 symbols, all with the `batch_id` above (Q1).
+- Silver received that ID from the job (see the output above).
+- `hw2_api_calls`: 3 Yahoo calls, one per symbol (Q2).
 
 ## Silver
+
+Accepted bars in `hw2_silver` (Q3):
 
 | Symbol | Accepted bars | First date | Last date |
 | --- | ---: | --- | --- |
@@ -30,40 +77,45 @@ Both jobs ended `TERMINATED SUCCESS`.
 | MSFT | 497 | 2025-01-02 | 2026-12-24 |
 | NVDA | 497 | 2025-01-02 | 2026-12-24 |
 
-Sample rows (date, symbol, volume):
+Sample dates and volumes (Q4):
 
 | Date | AAPL | MSFT | NVDA |
 | --- | ---: | ---: | ---: |
 | 2026-12-24 | 12,929,900 | 7,264,200 | 116,821,500 |
 | 2026-12-23 | 24,436,300 | 12,493,000 | 200,314,100 |
 
-Quarantine for this batch: **no rejected rows**. `zero_volume` warnings: **0**.
+- Duplicate bar keys: none (Q5).
+- Quarantine for this batch: **no rejected rows** (Q6).
+- `zero_volume` warnings: **0**.
+- Tickers with no accepted rows: none.
 
 ## Gold monthly matches Silver
 
-| AAPL, 2025-10 | Sessions | Total volume |
+AAPL, October 2025 (Q7):
+
+| Source | Sessions | Total volume |
 | --- | ---: | ---: |
-| `hw1_gold_monthly` | 23 | 1,097,142,200 |
-| sum of `hw1_silver` rows | 23 | 1,097,142,200 |
+| `hw2_gold_monthly` | 23 | 1,097,142,200 |
+| sum of `hw2_silver` rows | 23 | 1,097,142,200 |
+
+Across all months and tickers, `observed_sessions` adds up to 1,491, the number of Silver rows (Q8). The Gold notebook stops the job if it does not.
 
 ## Crossovers
 
-`hw1_gold_crossovers` has 3 rows. The averages before and after come from a separate SQL query on `hw1_silver`, which found the same three events.
+`hw2_gold_crossovers` has 3 rows (Q9). The previous and current averages are recomputed from `hw2_silver` with separate SQL (Q10).
 
-| Symbol | Date | Previous SMA50 / SMA200 | Current SMA50 / SMA200 | Signal |
-| --- | --- | --- | --- | --- |
-| MSFT | 2026-01-21 | 483.7818 / 482.6206 | 482.7220 / 482.9756 | death_cross |
-| MSFT | 2026-08-31 | 430.6526 / 431.1756 | 433.2104 / 431.1687 | golden_cross |
-| NVDA | 2026-11-27 | 203.6544 / 202.8741 | 202.2774 / 202.6763 | death_cross |
+| Symbol | Date | Session no. | Previous SMA50 / SMA200 | Current SMA50 / SMA200 | Signal |
+| --- | --- | ---: | --- | --- | --- |
+| MSFT | 2026-01-21 | 263 | 483.7818 / 482.6206 | 482.7220 / 482.9756 | death_cross |
+| MSFT | 2026-08-31 | 416 | 430.6526 / 431.1756 | 433.2104 / 431.1687 | golden_cross |
+| NVDA | 2026-11-27 | 478 | 203.6544 / 202.8741 | 202.2774 / 202.6763 | death_cross |
 
-- Warm-up: the first 200 bars of each symbol (600 rows) emit nothing, because a previous full SMA200 does not exist yet.
-- Sessions on the same side emit nothing: only 3 events in 1,491 bars.
 - AAPL had no cross in this period.
-- Spark and pandas computed the same SMA values for the sampled symbol.
+- pandas computed the same SMA values as Spark for all three tickers.
 
 ### Warm-up rows emit nothing
 
-MSFT, from a query on `hw1_silver` joined to `hw1_gold_crossovers`. An empty cell means no value.
+No series has an event in its first 200 sessions (Q12: 0). MSFT in detail (Q11); an empty cell means no value.
 
 | Session no. | Date | SMA50 | SMA200 | Signal |
 | ---: | --- | ---: | ---: | --- |
@@ -78,7 +130,7 @@ Session 200 has both averages but no earlier pair to compare with. Session 201 i
 
 ### Staying on the same side emits nothing
 
-MSFT around its golden cross:
+MSFT around its golden cross (Q11):
 
 | Session no. | Date | SMA50 | SMA200 | Signal |
 | ---: | --- | ---: | ---: | --- |
@@ -92,7 +144,7 @@ SMA50 stays above SMA200 after the cross, and no further event appears.
 
 ## Replay of the same batch
 
-No Yahoo call was made. Row counts and row hashes before and after:
+The `replay` job ran Silver and Gold again on the saved `batch_id`, with no Yahoo call.
 
 | Table | Rows before | Rows after | Row hash before | Row hash after |
 | --- | ---: | ---: | --- | --- |
@@ -101,9 +153,7 @@ No Yahoo call was made. Row counts and row hashes before and after:
 | Gold monthly | 72 | 72 | `5190664002730360226` | `5190664002730360226` |
 | Gold crossovers | 3 | 3 | `-7786178017409789215` | `-7786178017409789215` |
 
-The hash is the sum of `xxhash64` over every row, with decimals rounded to 6 places.
-
-Duplicate bar keys in Silver after replay: **0**.
+The hash is the sum of `xxhash64` over every row, with decimals rounded to 6 places. Duplicate bar keys in Silver after replay: **0**.
 
 ## Inline checks (practice data, never saved)
 
@@ -114,28 +164,35 @@ These run inside the notebooks on every job run, using the same functions as the
 | Silver | Saturday AAPL, volume 10.5 | only `weekend_session` |
 | Silver | Monday AAPL, volume 10.5 | `fractional_volume` |
 | Silver | AAPL, volume 0 | accepted, counted as 1 warning |
+| Silver → Gold rollup | that accepted zero-volume row | 1 session, volume 0.0 |
 | Silver | AAPL, volume 1200.0 | accepted |
 | Silver | negative volume; missing volume | `invalid_ohlcv` |
 | Silver | date outside the request | `invalid_session_date` |
 | Silver | two versions of one MSFT day | both `conflicting_bar_key` |
 | Silver | Saturday `BTC-USD` | accepted (weekend rule covers three stocks) |
-| Gold | flat, jump, collapse price series | one golden cross at bar 201, later one death cross; none in warm-up or on the same side |
-| Gold | one zero-volume day | 1 session, 0 volume |
+| Gold | flat, jump, collapse price series | golden cross at bar 201, death cross at bar 243; none in warm-up or on the same side |
+| Gold | averages exactly equal on bar 202, after being above | no event on bar 202; death cross on bar 203 |
+| Gold | averages exactly equal on bar 202, after being below | no event on bar 202; golden cross on bar 203 |
 | Bronze | limiter with a fake clock | pause, hourly budget and cooldown behave as designed |
 
 ## Demo run: a bad row, live
 
-A separate run under prefix `demo` (Bronze, then Silver with `inject_bad_bar=yes`) adds one test row with volume `-1` to the downloaded data. It leaves the `hw1` tables alone.
+The same pipeline under prefix `hw2demo`, with one test row of volume `-1` added to the downloaded data. It leaves the `hw2` tables alone.
+
+```bash
+databricks bundle run pipeline -p free --notebook-params prefix=hw2demo,inject_bad_bar=yes
+```
 
 | Check | Result |
 | --- | --- |
-| `demo_quarantine` | 1 row: `__DQ_TEST__`, 2025-01-02, volume -1.0, `invalid_ohlcv` |
-| `demo_silver` | 1491 rows, none of them the test symbol |
-| Direct write of a negative volume into `demo_silver` | rejected by the `valid_ohlcv` constraint |
+| `hw2demo_quarantine` | 1 row: `__DQ_TEST__`, 2025-01-02, volume -1.0, `invalid_ohlcv` |
+| `hw2demo_silver` | 1491 rows, none of them the test symbol |
+| Direct write of a negative volume into `hw2demo_silver` | rejected by the `valid_ohlcv` constraint |
+| Gold monthly and crossover hashes | identical to the clean run, so the rejected row did not reach Gold |
 
 ## Printed check results
 
-Copied from the notebook cells of the runs.
+Lines printed by the notebook cells of these runs.
 
 ```text
 # Bronze (the Refused lines come from the limiter check, with a fake clock)
@@ -151,43 +208,25 @@ SAME RESULT in SQL and Python: accepted rows (DQX vs SQL) (1491 rows)
 SAME RESULT in SQL and Python: rejected rows (DQX vs SQL) (0 rows)
 zero_volume warnings for this batch: 0
 quarantined rows by reason: none
+tickers in this batch with no accepted rows: none
+Accepted zero-volume bar in the rollup: 1 session, volume 0.0
 Inline checks passed (practice data, not live data).
 
 # Gold
 SAME RESULT in SQL and Python: monthly summary (72 rows)
+Gold monthly covers all 1491 Silver bars.
 SAME RESULT in SQL and Python: crossover events (3 rows)
 Spark and pandas agree on both averages for AAPL.
+Spark and pandas agree on both averages for MSFT.
+Spark and pandas agree on both averages for NVDA.
+up, level, down: [(201, 'golden_cross'), (203, 'death_cross')], bar 202 is level and silent
+down, level, up: [(201, 'death_cross'), (203, 'golden_cross')], bar 202 is level and silent
 Inline checks passed (practice data, not live data): [(201, 'golden_cross'), (243, 'death_cross')]
 
 # Silver, demo run
 SAME RESULT in SQL and Python: rejected rows (DQX vs SQL) (1 rows)
 Delta rejected the direct write: valid_ohlcv
 quarantined rows by reason: {'invalid_ohlcv': 1}
-```
-
-## Check it yourself
-
-```sql
--- Bronze: one batch, one page per symbol
-SELECT batch_id, count(*), count(DISTINCT symbol) FROM workspace.default.hw1_bronze GROUP BY batch_id;
-
--- Silver: bars per symbol, and no duplicate keys
-SELECT symbol, count(*), min(bar_date), max(bar_date) FROM workspace.default.hw1_silver GROUP BY symbol;
-SELECT source, symbol, bar_interval, bar_date FROM workspace.default.hw1_silver
-GROUP BY ALL HAVING count(*) > 1;
-
--- Quarantine counts for the batch
-SELECT reject_reason, count(*) FROM workspace.default.hw1_quarantine
-WHERE batch_id = '6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8' GROUP BY reject_reason;
-
--- Gold monthly against Silver
-SELECT observed_sessions, total_volume FROM workspace.default.hw1_gold_monthly
-WHERE symbol = 'AAPL' AND bar_month = DATE '2025-10-01';
-SELECT count(*), sum(volume) FROM workspace.default.hw1_silver
-WHERE symbol = 'AAPL' AND trunc(bar_date, 'MONTH') = DATE '2025-10-01';
-
--- Crossover events
-SELECT * FROM workspace.default.hw1_gold_crossovers ORDER BY symbol, bar_date;
 ```
 
 ## Not covered
@@ -197,24 +236,30 @@ SELECT * FROM workspace.default.hw1_gold_crossovers ORDER BY symbol, bar_date;
 
 ## Screenshots
 
-Account details are cropped out.
+Account details are cropped out. Each caption says which run it shows.
 
-### The job: three tasks, run in order
+### Failed run: Silver and Gold never start
+
+The run started with `end` before `start`. Bronze was attempted twice and failed; the other tasks were skipped.
+
+![Bronze failed, silver and gold marked upstream failed](images/06-failed-run.png)
+
+### Demo run (`hw2demo`): Silver report and practice checks
+
+The one quarantined row is the injected bad row. Below the report are the practice rows with their reasons, and the accepted zero-volume row in the rollup.
+
+![Silver report showing one rejected row, and the practice row results](images/03-silver-checks.png)
+
+### Demo run (`hw2demo`): the injected bad row in quarantine
+
+![One quarantined row with reason invalid_ohlcv](images/05-quarantine.png)
+
+### Earlier run of the same batch (prefix `hw1`)
+
+The three tasks run in order, the Silver notebook's rules and flow, and the crossover events. The events match the current run.
 
 ![Job run graph with bronze, silver and gold all succeeded](images/01-job-graph.png)
 
-### Silver notebook: banner, rules and flow
-
 ![Silver banner, rule table and flow diagram](images/02-silver-diagram.png)
 
-### Silver: DQX and SQL give the same rows
-
-![Matching accepted and rejected rows, with no rejects](images/03-silver-checks.png)
-
-### Gold: crossover events with previous and current averages
-
 ![Three crossover events](images/04-crossovers.png)
-
-### Demo run: the injected bad row in quarantine
-
-![One quarantined row with reason invalid_ohlcv](images/05-quarantine.png)
