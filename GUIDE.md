@@ -68,6 +68,10 @@ databricks bundle deploy -p free --var="symbols=AAPL,TSLA" --var="prefix=trial"
 - A stock needs at least 201 trading days before it can show a signal.
 - Banners and diagrams appear when a notebook cell runs. The diagrams load a script from the internet; without it you see the diagram as text.
 
+## Playing around
+
+Open the notebooks in a Databricks Git folder and run them in order: Bronze, Silver, Gold. Their `prefix` box starts as `play`, so you get your own `play_...` tables, while the job keeps writing `hw1_...`. Copy the `batch_id` from Bronze into Silver (and into Gold, to see that batch's quarantine). One Bronze run uses 3 of the 30 hourly Yahoo calls for that prefix.
+
 ## Files
 
 | File | What it is |

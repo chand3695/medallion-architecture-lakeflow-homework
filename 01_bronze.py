@@ -12,6 +12,12 @@ displayHTML(banner("bronze", "Bronze: capture the raw data",
 
 # COMMAND ----------
 # MAGIC %md
+# MAGIC > **Playing around?** The `prefix` box at the top starts as `play`, so running by hand creates your own
+# MAGIC > `play_...` tables and leaves the job's `hw1_...` tables alone. Run Bronze first and copy its `batch_id`. The job sets its own prefix.
+# MAGIC > If a box still shows an old value, type `play` into it.
+
+# COMMAND ----------
+# MAGIC %md
 # MAGIC ## Read this first (no technical background needed)
 # MAGIC **What this project does:** it turns daily stock prices into monthly summaries and two well-known
 # MAGIC trend signals, and it keeps a record of every row it refused and why.
@@ -60,7 +66,7 @@ from zoneinfo import ZoneInfo
 
 from pyspark.sql import functions as F, types as T
 
-for name, default in {"catalog": "workspace", "schema": "default", "prefix": "hw1",
+for name, default in {"catalog": "workspace", "schema": "default", "prefix": "play",
                       "symbols": "AAPL,MSFT,NVDA", "start": "2025-01-01", "end": "2026-12-25"}.items():
     dbutils.widgets.text(name, default)
 

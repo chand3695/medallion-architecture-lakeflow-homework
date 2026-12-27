@@ -6,6 +6,12 @@ displayHTML(banner("gold", "Gold: answer the business questions",
 
 # COMMAND ----------
 # MAGIC %md
+# MAGIC > **Playing around?** The `prefix` box at the top starts as `play`, so running by hand creates your own
+# MAGIC > `play_...` tables and leaves the job's `hw1_...` tables alone. Run Bronze and Silver with the same prefix first. The job sets its own prefix.
+# MAGIC > If a box still shows an old value, type `play` into it.
+
+# COMMAND ----------
+# MAGIC %md
 # MAGIC ## Read this first
 # MAGIC **In plain words:** Gold reads only the rows that passed quality control and produces two reports.
 # MAGIC
@@ -31,7 +37,7 @@ import re
 
 from pyspark.sql import functions as F, Window
 
-for name, default in {"catalog": "workspace", "schema": "default", "prefix": "hw1", "batch_id": ""}.items():
+for name, default in {"catalog": "workspace", "schema": "default", "prefix": "play", "batch_id": ""}.items():
     dbutils.widgets.text(name, default)
 catalog, schema, prefix, batch_id = (dbutils.widgets.get(k).strip()
                                      for k in ("catalog", "schema", "prefix", "batch_id"))

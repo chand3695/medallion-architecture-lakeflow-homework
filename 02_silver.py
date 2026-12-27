@@ -12,6 +12,12 @@ displayHTML(banner("silver", "Silver: check every row",
 
 # COMMAND ----------
 # MAGIC %md
+# MAGIC > **Playing around?** The `prefix` box at the top starts as `play`, so running by hand creates your own
+# MAGIC > `play_...` tables and leaves the job's `hw1_...` tables alone. Paste the `batch_id` printed by Bronze into its box. The job sets its own prefix.
+# MAGIC > If a box still shows an old value, type `play` into it.
+
+# COMMAND ----------
+# MAGIC %md
 # MAGIC ## Read this first
 # MAGIC **In plain words:** this is quality control. Every daily price row is inspected. A row that fails goes
 # MAGIC to **quarantine**, a holding area, with one reason written on it. Nothing is silently thrown away.
@@ -54,7 +60,7 @@ import re
 from delta.tables import DeltaTable
 from pyspark.sql import functions as F, Window
 
-for name, default in {"catalog": "workspace", "schema": "default", "prefix": "hw1", "batch_id": ""}.items():
+for name, default in {"catalog": "workspace", "schema": "default", "prefix": "play", "batch_id": ""}.items():
     dbutils.widgets.text(name, default)
 dbutils.widgets.dropdown("inject_bad_bar", "no", ["yes", "no"])
 
