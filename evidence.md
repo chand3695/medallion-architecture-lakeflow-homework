@@ -193,5 +193,28 @@ SELECT * FROM workspace.default.hw1_gold_crossovers ORDER BY symbol, bar_date;
 ## Not covered
 
 - Real Yahoo data triggered no rejection and no zero-volume warning. Rejections are shown by the inline checks and the injected test row; the weekend, fractional-volume and zero-volume rules only by inline checks.
-- No screenshots are included.
 - Tickers other than the three defaults were not run.
+
+## Screenshots
+
+Account details are cropped out.
+
+### The job: three tasks, run in order
+
+![Job run graph with bronze, silver and gold all succeeded](images/01-job-graph.png)
+
+### Silver notebook: banner, rules and flow
+
+![Silver banner, rule table and flow diagram](images/02-silver-diagram.png)
+
+### Silver: DQX and SQL give the same rows
+
+![Matching accepted and rejected rows, with no rejects](images/03-silver-checks.png)
+
+### Gold: crossover events with previous and current averages
+
+![Three crossover events](images/04-crossovers.png)
+
+### Demo run: the injected bad row in quarantine
+
+![One quarantined row with reason invalid_ohlcv](images/05-quarantine.png)
