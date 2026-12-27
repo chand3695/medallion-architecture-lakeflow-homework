@@ -4,6 +4,8 @@ Status: **built and run, 2026-12-27.** Results are in [`../evidence.md`](../evid
 
 The spec and rubric are in [`../README.md`](../README.md). If this plan disagrees with it, the README wins.
 
+**Guiding idea:** build this the way we would build a real production flow (checked inputs, safe reruns, kept rejects, jobs as code, recorded evidence), and write it so others can learn from it. See [`../GUIDE.md`](../GUIDE.md), including what production would still need.
+
 ## 1. What we will build
 
 One Databricks job, deployed with an asset bundle, that runs three notebooks on serverless compute:

@@ -1,6 +1,32 @@
-# Guide: what this project does and how to run it
+# Guide: building a data pipeline the way you would for production
 
-Written for any reader. The assignment itself is in [README.md](README.md).
+Written for any reader. The project began as a course assignment ([README.md](README.md)) and is meant as a lesson for anyone learning to build production-grade pipelines.
+
+## Built with production in mind
+
+Each choice answers a question you would face with a real system.
+
+| Production question | What this flow does |
+| --- | --- |
+| What if the source sends bad data? | Every row is checked; rejects are kept with a reason |
+| What if someone bypasses the checks? | The table itself refuses impossible rows (`CHECK`, `NOT NULL`) |
+| What if a step fails halfway? | Later steps do not run |
+| What if we must run it again? | Replay from the saved raw data gives the same tables, with no duplicates |
+| What if the source limits how often we call? | A call budget with pauses and a cooldown, remembered between runs |
+| How is it installed the same way every time? | The jobs are written as code in an asset bundle |
+| How do we know it works? | Built-in checks on invented rows, and two implementations (SQL and Python) compared |
+| How can a reviewer trust a result? | Run settings, batch ID and row hashes are recorded |
+
+### What a real production system would still need
+
+This is a lesson, not a finished production service. Before relying on it, you would add:
+
+- alerts when a job fails or rejects more rows than usual, and a schedule;
+- automated tests run on every change, and separate development and production environments;
+- a service account to run the jobs, with limited permissions;
+- a licensed data source with a service guarantee (Yahoo Finance offers none);
+- shared library code in place of repeated notebook code, and protection against two writers at once;
+- a market calendar, to notice missing trading days.
 
 ## The one-minute version
 
@@ -12,7 +38,7 @@ We collect daily stock prices, reject the ones that cannot be right (and record 
 | What happens if a step fails? | The steps after it do not run, so reports are not built on half-finished data. |
 | Can we repeat a result? | Yes. The raw download is kept, and replaying it gave identical tables. |
 | What does it depend on? | Yahoo Finance (free, no guarantee) and a Databricks workspace. |
-| What did the real run show? | 1,491 daily rows for three stocks, none rejected, three trend signals. See [evidence.md](evidence.md). |
+| What did the real run show? | 1,491 daily rows for three stocks, no real row rejected, three trend signals. See [evidence.md](evidence.md). |
 
 This is a learning project, not investment advice.
 

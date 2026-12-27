@@ -10,7 +10,7 @@ Run on 2026-12-27, Databricks serverless compute. Everything below is output of 
 | catalog / schema / prefix | `workspace` / `default` / `hw1` |
 | symbols | `AAPL, MSFT, NVDA` |
 | start / end (exclusive) | `2025-01-01` / `2026-12-25` |
-| `inject_bad_bar` | `no` (the storage-lab widget was not carried over) |
+| `inject_bad_bar` | `no` for this run; a separate `demo` run below uses `yes` (the storage-lab widget was not carried over) |
 | batch_id | `6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8` |
 
 Both jobs ended `TERMINATED SUCCESS`.
@@ -61,16 +61,47 @@ Quarantine for this batch: **no rejected rows**. `zero_volume` warnings: **0**.
 - AAPL had no cross in this period.
 - Spark and pandas computed the same SMA values for the sampled symbol.
 
+### Warm-up rows emit nothing
+
+MSFT, from a query on `hw1_silver` joined to `hw1_gold_crossovers`. An empty cell means no value.
+
+| Session no. | Date | SMA50 | SMA200 | Signal |
+| ---: | --- | ---: | ---: | --- |
+| 1 | 2025-01-02 | | | |
+| 49 | 2025-03-14 | | | |
+| 50 | 2025-03-17 | 411.8000 | | |
+| 199 | 2025-10-17 | 512.1302 | | |
+| 200 | 2025-10-20 | 512.0252 | 456.4109 | |
+| 201 | 2025-10-21 | 511.9430 | 456.9063 | |
+
+Session 200 has both averages but no earlier pair to compare with. Session 201 is the first that could signal.
+
+### Staying on the same side emits nothing
+
+MSFT around its golden cross:
+
+| Session no. | Date | SMA50 | SMA200 | Signal |
+| ---: | --- | ---: | ---: | --- |
+| 415 | 2026-08-28 | 430.6526 | 431.1756 | |
+| 416 | 2026-08-31 | 433.2104 | 431.1687 | golden_cross |
+| 417 | 2026-09-01 | 435.8840 | 431.1181 | |
+| 418 | 2026-09-02 | 438.3416 | 431.0857 | |
+| 419 | 2026-09-03 | 441.2348 | 431.0854 | |
+
+SMA50 stays above SMA200 after the cross, and no further event appears.
+
 ## Replay of the same batch
 
 No Yahoo call was made. Row counts and row hashes before and after:
 
-| Table | Before | After | Hash |
-| --- | ---: | ---: | --- |
-| Silver | 1491 | 1491 | identical |
-| Quarantine (this batch) | 0 | 0 | both empty |
-| Gold monthly | 72 | 72 | identical |
-| Gold crossovers | 3 | 3 | identical |
+| Table | Rows before | Rows after | Row hash before | Row hash after |
+| --- | ---: | ---: | --- | --- |
+| Silver | 1491 | 1491 | `-268964906825314057981` | `-268964906825314057981` |
+| Quarantine (this batch) | 0 | 0 | empty | empty |
+| Gold monthly | 72 | 72 | `5190664002730360226` | `5190664002730360226` |
+| Gold crossovers | 3 | 3 | `-7786178017409789215` | `-7786178017409789215` |
+
+The hash is the sum of `xxhash64` over every row, with decimals rounded to 6 places.
 
 Duplicate bar keys in Silver after replay: **0**.
 
@@ -92,8 +123,75 @@ These run inside the notebooks on every job run, using the same functions as the
 | Gold | one zero-volume day | 1 session, 0 volume |
 | Bronze | limiter with a fake clock | pause, hourly budget and cooldown behave as designed |
 
+## Demo run: a bad row, live
+
+A separate run under prefix `demo` (Bronze, then Silver with `inject_bad_bar=yes`) adds one test row with volume `-1` to the downloaded data. It leaves the `hw1` tables alone.
+
+| Check | Result |
+| --- | --- |
+| `demo_quarantine` | 1 row: `__DQ_TEST__`, 2025-01-02, volume -1.0, `invalid_ohlcv` |
+| `demo_silver` | 1491 rows, none of them the test symbol |
+| Direct write of a negative volume into `demo_silver` | rejected by the `valid_ohlcv` constraint |
+
+## Printed check results
+
+Copied from the notebook cells of the runs.
+
+```text
+# Bronze (the Refused lines come from the limiter check, with a fake clock)
+Refused: Hourly budget of 2 calls is spent; next slot in 3598s.
+Refused: Cooling down for another 1800s.
+Limiter checks passed.
+batch_id: 6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8
+SAME RESULT in SQL and Python: saved pages (3 rows)
+
+# Silver
+SAME RESULT in SQL and Python: unpacked daily rows (1491 rows)
+SAME RESULT in SQL and Python: accepted rows (DQX vs SQL) (1491 rows)
+SAME RESULT in SQL and Python: rejected rows (DQX vs SQL) (0 rows)
+zero_volume warnings for this batch: 0
+quarantined rows by reason: none
+Inline checks passed (practice data, not live data).
+
+# Gold
+SAME RESULT in SQL and Python: monthly summary (72 rows)
+SAME RESULT in SQL and Python: crossover events (3 rows)
+Spark and pandas agree on both averages for AAPL.
+Inline checks passed (practice data, not live data): [(201, 'golden_cross'), (243, 'death_cross')]
+
+# Silver, demo run
+SAME RESULT in SQL and Python: rejected rows (DQX vs SQL) (1 rows)
+Delta rejected the direct write: valid_ohlcv
+quarantined rows by reason: {'invalid_ohlcv': 1}
+```
+
+## Check it yourself
+
+```sql
+-- Bronze: one batch, one page per symbol
+SELECT batch_id, count(*), count(DISTINCT symbol) FROM workspace.default.hw1_bronze GROUP BY batch_id;
+
+-- Silver: bars per symbol, and no duplicate keys
+SELECT symbol, count(*), min(bar_date), max(bar_date) FROM workspace.default.hw1_silver GROUP BY symbol;
+SELECT source, symbol, bar_interval, bar_date FROM workspace.default.hw1_silver
+GROUP BY ALL HAVING count(*) > 1;
+
+-- Quarantine counts for the batch
+SELECT reject_reason, count(*) FROM workspace.default.hw1_quarantine
+WHERE batch_id = '6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8' GROUP BY reject_reason;
+
+-- Gold monthly against Silver
+SELECT observed_sessions, total_volume FROM workspace.default.hw1_gold_monthly
+WHERE symbol = 'AAPL' AND bar_month = DATE '2025-10-01';
+SELECT count(*), sum(volume) FROM workspace.default.hw1_silver
+WHERE symbol = 'AAPL' AND trunc(bar_date, 'MONTH') = DATE '2025-10-01';
+
+-- Crossover events
+SELECT * FROM workspace.default.hw1_gold_crossovers ORDER BY symbol, bar_date;
+```
+
 ## Not covered
 
-- The live data exercised no rejection rule and no zero-volume warning; only the inline checks do.
-- The constraint demo (`inject_bad_bar=yes`) was not run.
+- Real Yahoo data triggered no rejection and no zero-volume warning. Rejections are shown by the inline checks and the injected test row; the weekend, fractional-volume and zero-volume rules only by inline checks.
+- No screenshots are included.
 - Tickers other than the three defaults were not run.

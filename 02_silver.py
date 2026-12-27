@@ -56,6 +56,7 @@ displayHTML(mermaid("""flowchart TB
 
 # COMMAND ----------
 import re
+from datetime import date
 
 from delta.tables import DeltaTable
 from pyspark.sql import functions as F, Window
@@ -286,6 +287,31 @@ stored.createOrReplaceTempView("v_silver")
 
 # COMMAND ----------
 # MAGIC %md
+# MAGIC ### Optional demo: the table defends itself
+# MAGIC **In plain words:** even if someone skips every check above, the table itself refuses an impossible row.
+# MAGIC
+# MAGIC **How it works:** with `inject_bad_bar` set to `yes`, we try to write a row with negative volume straight
+# MAGIC into Silver. The `CHECK` constraint must reject it.
+
+# COMMAND ----------
+constraint_demo = "not run"
+if dbutils.widgets.get("inject_bad_bar") == "yes":
+    bad_row = spark.createDataFrame(
+        [("constraint_test", "__DQ_TEST__", "1d", date(2025, 1, 30), 100.0, 102.0, 99.0, 101.0, -1.0)],
+        stored.schema)
+    try:
+        bad_row.write.mode("append").saveAsTable(table("silver"))
+    except Exception as exc:
+        if "valid_ohlcv" not in str(exc):
+            raise  # failed for some other reason
+        constraint_demo = "Delta rejected the direct write: valid_ohlcv"
+        print(constraint_demo)
+    else:
+        raise AssertionError("The CHECK constraint did not reject a negative volume.")
+    assert not spark.table(table("silver")).where("symbol = '__DQ_TEST__'").take(1)
+
+# COMMAND ----------
+# MAGIC %md
 # MAGIC ## Step 7. Report: accepted, rejected, warned
 # MAGIC **In plain words:** the scorecard for this batch. The warning count is printed even when it is zero.
 # MAGIC
@@ -363,5 +389,5 @@ dbutils.notebook.exit(json.dumps({
     "batch_id": batch_id,
     "accepted_per_symbol": {r.symbol: r["count"] for r in per_symbol.collect()},
     "quarantined_by_reason": reasons, "zero_volume_warnings": zero_volume,
-    "inline_checks": "passed",
+    "inline_checks": "passed", "constraint_demo": constraint_demo,
 }))
