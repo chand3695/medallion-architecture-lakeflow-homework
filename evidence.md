@@ -6,7 +6,7 @@ Run on 2026-12-27, Databricks serverless compute. Everything below is output of 
 
 | Assignment asks for | Result | Where |
 | --- | --- | --- |
-| One entry point, three stages in order | job `pipeline` succeeded | [Run settings](#run-settings) |
+| One entry point, three stages in order | job `pipeline` succeeded | [Run settings](#run-settings), [screenshot](#pipeline-run-hw2-all-three-tasks-succeed) |
 | Silver processes Bronze's `batch_id` | same ID in both outputs | [Job output](#job-output) |
 | Downstream stops when upstream fails | Silver and Gold `UPSTREAM_FAILED` | [Failed run](#a-failed-bronze-stops-the-pipeline), [screenshot](#failed-run-silver-and-gold-never-start) |
 | Accepted bars, quarantine, warning count | 497 bars per ticker, 0 rejects, 0 warnings | [Silver](#silver) |
@@ -66,6 +66,19 @@ databricks bundle run pipeline -p free --notebook-params start=2026-12-25,end=20
 - `hw2_bronze`: 3 pages, 3 symbols, all with the `batch_id` above (Q1).
 - Silver received that ID from the job (see the output above).
 - `hw2_api_calls`: 3 Yahoo calls, one per symbol (Q2).
+
+Query results, read from the published tables on 2026-12-28:
+
+```text
+Q1   batch_id                                                          pages  symbols
+     6a1c1f81adcc17fa4a962d0a5a09d5bc0ddb1c7c20766e6a32ade2ff6691a1b8      3        3
+Q2   event  rows
+     call      3
+Q5   (no rows: no duplicate bar keys)
+Q6   (no rows: no rejects)
+Q12  warm_up_events
+                  0
+```
 
 ## Silver
 
@@ -238,6 +251,12 @@ quarantined rows by reason: {'invalid_ohlcv': 1}
 
 Account details are cropped out. Each caption says which run it shows.
 
+### Pipeline run (`hw2`): all three tasks succeed
+
+The run reported above: `bronze`, `silver` and `gold` ran in order.
+
+![Job run graph with bronze, silver and gold all succeeded](images/01-job-graph.png)
+
 ### Failed run: Silver and Gold never start
 
 The run started with `end` before `start`. Bronze was attempted twice and failed; the other tasks were skipped.
@@ -256,9 +275,7 @@ The one quarantined row is the injected bad row. Below the report are the practi
 
 ### Earlier run of the same batch (prefix `hw1`)
 
-The three tasks run in order, the Silver notebook's rules and flow, and the crossover events. The events match the current run.
-
-![Job run graph with bronze, silver and gold all succeeded](images/01-job-graph.png)
+The Silver notebook's rules and flow, and the crossover events. The events match the current run.
 
 ![Silver banner, rule table and flow diagram](images/02-silver-diagram.png)
 
